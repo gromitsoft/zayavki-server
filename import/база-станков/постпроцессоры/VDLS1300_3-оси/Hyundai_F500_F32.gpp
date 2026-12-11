@@ -1,0 +1,840 @@
+; machine      : Hyundai
+; control unit : Fanuc 32i
+
+@init_post
+    global string  sSpinDirection prog_f
+    global string  sVariable<<250>> sReplaced sMCALL sToolIdStringSave<<999>>
+    global integer iHomeGcode iMcode
+    global numeric nSpinSave nSpinSaveArray<<250>>
+    global logical bFirstRapidMove
+    global numeric nSC nRP nZ0 nZ1 Zret qnullparam
+    global string  sDouble sAxisLetterX sAxisLetterY sAxisLetterZ retract_type 
+    global logical flag1 flag2 flag3 flag4 flag7 flag9 flag11 flag12 flag13
+	global logical tool_change comp_numbers_output coolant_status
+	global string cCb cCe u_date ttype
+	global numeric lFeed ltool
+	global integer iDrillmode iDiameteroffset plane_mode plane_mode_arc
+
+	tool_change           = false
+    numeric_def_f         = '5.3'
+    integer_def_f         = '5.0(p)'
+    gcode_f               = '2/2.0(p)'
+    mcode_f               = '2.0(p)'
+    xpos_f                = '5.3(p)'
+    ypos_f                = '5.3(p)'
+    zpos_f                = '5.3(p)'
+    feed_f                = '<F>5.0(p)'
+    blknum_f              = '8.0(p)'
+	prog_f                = '4/4.0(p)'
+    num_user_procs        = 0
+    line_labels           = false  
+    blknum_gen            = false	
+    blknum_exist          = false
+    blknum                = 1
+    blknum_delta          = 1
+    blknum_max            = 99999999
+	flag1                 = false             ; float tapping control
+	flag2                 = true              ; tool list title output
+	flag7                 = false             ; control clamp output
+	flag9                 = false             ; output tool change for each operation
+	flag11                = false             ; control rapid moves in linear
+	flag12                = false             ; control retract for M0
+	flag13                = false             ; control M0
+    qnullparam            = 0                 ; if Q for G83 = 0
+	cCb                   = '('               ; sets the begginning Character(s) for comments
+    cCe                   = ')'               ; sets the ending Character(s) for comments
+    iDiameteroffset       = 9999              ; default value for radcomp offset value	
+    comp_numbers_output   = false             ; if output numbers for length and radius compensation
+	lFeed                 = 99999
+	ltool                 = 99999
+    global integer iTraceMode
+;    input 'trace 0 = no ... trace 5 = all:' iTraceMode
+;    trace"all": iTraceMode
+endp
+
+;-------------------
+
+@usr_define_format
+   sAxisLetterX    = 'X'
+   sAxisLetterZ    = 'Z'
+   sAxisLetterY    = 'Y'
+   xpos_f          = '<'+sAxisLetterX+'>5.3'+sDouble+'< >'
+   ypos_f          = '<'+sAxisLetterY+'>5.3< >'
+   zpos_f          = '<'+sAxisLetterZ+'>5.3< >'
+endp
+
+;-------------------
+
+@start_of_file
+   {'%'}
+   {nb,'O'program_number:prog_f, '('part_name')'}
+endp
+
+;-------------------
+  
+@start_program
+   {nb,'G40 '}
+   call @machine_plane
+   {'G94 G80'}
+endp
+
+;--------------------
+
+@end_of_job
+   if coolant_status
+      call @usr_cooling_off
+	  coolant_status = false
+   endif
+   if flag1 eq true
+      {nb,'G94'}
+	  flag1 = false
+   endif
+   if  opti_stop eq true
+      ;{nb, 'M5'} 
+      ;{nb, 'M01'}
+   endif  
+   if M1_stop eq true
+      {nb, 'M5'}	
+      {nb, 'M01'}
+   endif
+   if M0_stop eq true
+      {nb, 'M9'}
+      {nb, 'M5'}	  
+      {nb, 'M00'}
+      if stop_message ne ''
+         {nb,'('upper(stop_message)')'}  
+      endif
+	  flag12 = true
+      flag13 = true	  
+   endif
+   nSpinSave = 9999
+   qnullparam = 0
+endp
+
+
+; -------------------
+
+@end_program
+   {nb, 'G53 G00 Z0'}
+   {nb, 'G53 G00 Y0'}
+   if flag13 eq false
+      {nb,'M5'}
+    endif
+   {nb,'M30'}
+   {nl,'%'}
+endp
+  
+;-------------------
+
+@end_of_file
+endp
+
+;-------------------
+
+@usr_date
+   local integer l_date
+   local string str_month num_month
+   l_date = strlen(date)
+   str_month = substr(date,4,3)
+  
+   if str_month eq 'JAN' 
+      num_month = '01'
+   endif
+   if str_month eq 'FEB' 
+      num_month = '02'
+   endif
+   if str_month eq 'MAR' 
+      num_month = '03'
+   endif
+   if str_month eq 'APR' 
+      num_month = '04'
+   endif
+   if str_month eq 'MAY' 
+      num_month = '05'
+   endif
+   if str_month eq 'JUN' 
+      num_month = '06'
+   endif
+   if str_month eq 'JUL' 
+      num_month = '07'
+   endif
+   if str_month eq 'AUG' 
+      num_month = '08'
+   endif
+   if str_month eq 'SEP' 
+      num_month = '09'
+   endif
+   if str_month eq 'OCT' 
+      num_month = '10'
+   endif
+   if str_month eq 'NOV' 
+      num_month = '11'
+   endif
+   if str_month eq 'DEC' 
+      num_month = '12'
+   endif
+   u_date = '( DATE   :' + left(date, 2) + '.' + num_month + '.' + right(date, 4) + ' ' + left(time, 5) + ' )'
+   {nb, u_date}
+endp
+
+;-------------------
+
+@usr_ttype
+   if tool_type eq 0 or tool_type eq 4
+      ttype = 'SVERLO'
+   elseif tool_type eq 1 or tool_type eq 2 or tool_type eq 15 or tool_type eq 20 or tool_type eq 8
+      ttype = 'FREZA'
+   elseif tool_type eq 10 
+      ttype = 'ZENKER'
+   elseif tool_type eq 12
+      ttype = 'METCHIK'
+   elseif tool_type eq 16
+      ttype = 'RAZVERTKA'   	  
+   elseif tool_type eq 18
+      ttype = 'SVERLO CENTR'   	  
+   else
+      ttype = 'UNDEFINED'
+   endif  
+endp
+
+;-------------------
+  
+@relative_mode
+   gcode = 91
+   {nb,'G'gcode' '}
+   skipline = false
+endp
+
+;-------------------
+  
+@absolute_mode
+  blknum_gen = true
+  gcode = 90
+  {nb,'G'gcode' '}
+endp
+  
+;-------------------
+  
+@machine_plane
+   if machine_plane eq XY
+      plane_mode = 17
+      {'G'plane_mode' '}
+   endif
+endp
+
+;-------------------
+  
+@end_proc
+   mcode = 17
+   {nb,'M'mcode}
+endp
+
+;-------------------
+  
+@def_tool
+   if flag2 eq true
+;      {nb'(----------- TOOL LIST -----------)'}
+	  flag2 = false
+   endif
+
+   call @usr_ttype
+   {nb, cCb'T'tool_number' - ', ttype, ' D='(tool_offset*2),' Z='tool_teeth_number,' R='tool_tip_radius }
+	  
+   if tool_message ne ''
+      {''upper(tool_message)')'}
+   else
+      {')'}
+   endif
+	   
+   if msg_mill_tool1 ne ''
+      {' 'upper(msg_mill_tool1)}  
+   endif
+   
+   if msg_mill_tool2 ne ''
+      {' 'upper(msg_mill_tool2)}	  
+   endif
+   
+   if msg_mill_tool3 ne ''
+      {' 'upper(msg_mill_tool3)}
+   endif
+   
+   if msg_mill_tool4 ne ''
+      {' 'upper(msg_mill_tool4)}
+   endif
+   
+   if msg_mill_tool5 ne ''
+      {' 'upper(msg_mill_tool5)}  
+   endif
+   
+;   {nb, tool_type}
+   if next_command ne '@def_tool' 
+;      {nb'(--------- END TOOL LIST ---------)'}
+;	  {nl}
+   endif
+endp
+
+;-------------------
+
+@start_of_job
+   call @usr_define_format
+   blknum_exist = true
+  ; {nl}
+   {nb,'('upper(job_name)')'}
+   blknum_exist = false
+
+   if (flag9 eq true) or (ltool ne tool_number)
+      {nb,'(TOOL: '}
+      call @usr_tool_text
+      {')'}	  
+	  {nb,'T'tool_number' M6'}
+
+      if next_tool_number ne tool_number
+         {nb,'T'next_tool_number}
+      endif
+;	  call @start_tool	  
+   endif
+   ltool = tool_number
+
+   call @absolute_mode
+   {'G40 G80 G00 '}
+;   if feed_unit eq 0
+;      {'G94 '}
+;   else
+;      {'G95 '}
+;   endif
+   call @machine_plane
+   
+   if msg ne ''
+      {nb,'('upper(msg)')'}  
+   endif
+
+   bFirstRapidMove = true
+   change(iDiameteroffset) = false
+   tool_change = true
+   flag13 = false
+endp
+
+;-------------------
+
+@rapid_move
+    gcode = 00
+    if bFirstRapidMove
+	   {nb,'G'gcode' ', xpos, ypos}
+	   if tool_change eq true
+		  {nb,'G43 H'tool_number' ',zpos}  ; ' D'tool_number' '
+		  tool_change = false
+		  flag11 = true
+		  Zret = zpos
+	   else
+	      {nb, zpos}		  
+	   endif	 
+	   call @usr_cooling
+	   bFirstRapidMove = false
+	else
+	   {nb,['G'gcode' '],[xpos], [ypos], [zpos]}
+    endif
+	lFeed = 99999
+endp
+
+;-------------------
+  
+@line
+   gcode = 01
+   {nb,['G'gcode' '],[xpos], [ypos], [zpos], ['D'iDiameteroffset' ']}       
+   {[feed]}
+   if bFirstRapidMove eq true
+;     call @usr_cooling
+      bFirstRapidMove = false 
+   endif
+   change(iDiameteroffset) = false
+   lFeed = feed
+endp
+  
+;-------------------
+
+@arc
+   if arc_direction eq CCW
+      gcode = 03
+   else   ; CW
+      gcode = 02
+   endif
+
+   if machine_plane eq XY
+      plane_mode_arc = 17
+   endif
+
+   {nb,['G'gcode' '],xpos,ypos,[zpos]}   
+  
+   if arc_size > 359.999
+      {'I'xcenter_rel' ', 'J'ycenter_rel' '}
+   else
+      if arc_size >= 180 then
+         radius = -radius
+      endif
+      {'R'radius' '}
+   endif
+   {[feed]} 
+   lFeed = feed
+endp
+
+;-------------------
+  
+@compensation
+   if side eq COMP_LEFT 
+      gcode = 41
+	  change(iDiameteroffset) = true
+   endif
+   if side eq COMP_RIGHT 
+      gcode = 42
+	  change(iDiameteroffset) = true
+   endif
+   if side eq COMP_OFF 
+      gcode = 40
+	  change(iDiameteroffset) = false
+   endif
+   {nb, 'G'gcode' '}
+   skipline = false
+endp
+
+;-------------------
+
+@compensation_3d
+   local string note
+   note = '3D-COMPENSATION IS NOT SUPPORTED' 
+   print note
+   {nb,'M30 ;'note}
+   abort
+endp
+
+;-------------------
+  
+@delay
+   ;gcode = 4
+   ;{nb, 'G'gcode, ' P'delay_period:integer_def_f}
+endp
+  
+;-------------------
+  
+@home_number
+;   if Constant_offset
+;      iHomeGcode = Const_offset_num
+;   else
+      if mac_number < 5
+         iHomeGcode = (mac_number+53)
+      else
+         iHomeGcode = 54       
+      endif
+;   endif	  
+   {nb,['G'iHomeGcode]}
+endp
+  
+;-------------------
+  
+@change_tool
+   if first_tool eq false
+      if coolant_status
+	     if flag13 eq false
+            call @usr_cooling_off
+		    coolant_status = false
+		 endif 
+	  endif
+	  flag12 = false
+	  if flag13 eq false
+	     {nb, 'M5'}
+	  endif
+   endif
+
+   nSpinSave = 0
+   tool_change = true
+   flag11 = false
+endp
+  
+;-------------------
+
+@drill_plane
+endp
+
+;-------------------
+
+@drill
+   call @rapid_move
+   nSC = drill_upper_z
+   nRP = drill_clearance_z
+   nZ0 = drill_upper_z - safety
+   nZ1 = drill_lower_z
+
+   if full_retract eq true
+      retract_type = 'G98 '
+   else
+      retract_type = 'G99 '
+   endif
+   
+   if drill_type eq G81
+      iDrillmode = 81
+	  {nb'G'iDrillmode' ', retract_type, xpos, ypos, 'Z'nZ1' ', 'R'nSC' ', feed}
+   endif
+   
+   if drill_type eq G82
+      iDrillmode = 82
+	  if Dwell eq 0
+	     {nb'G'iDrillmode' ',retract_type, xpos, ypos, 'Z'nZ1' ', 'R'nSC' ', feed}
+      else
+	     {nb'G'iDrillmode' ',retract_type, xpos, ypos, 'Z'nZ1' ', 'R'nSC' ', 'P'(Dwell*1000):'5.0(p)', ' 'feed}
+	  endif
+   endif
+   
+   if drill_type eq G831 or drill_type eq G832
+      if drill_type eq G831
+         iDrillmode = 83
+	  elseif drill_type eq G832
+	     iDrillmode = 73
+	  endif
+	  
+	  if Dwell eq 0
+	     {nb'G'iDrillmode' ',retract_type, xpos, ypos,'Z'nZ1,' R'nSC' '}
+		 if down_step eq 0
+		    if qnullparam eq 0
+               input 'Enter Q parameter' qnullparam
+            endif			   
+		    {'Q'qnullparam' '}   
+		 else
+		    {'Q'down_step' '}
+         endif			
+		 {feed}
+      else
+	     {nb'G'iDrillmode' ',retract_type, xpos, ypos,'Z'nZ1, ' R'nSC' '}
+         if down_step eq 0
+		    if qnullparam eq 0
+               input 'Enter Q parameter for G83 cycle' qnullparam
+            endif			   
+		    {'Q'qnullparam' '}
+         else 		 
+		    {'Q'down_step' '}
+	     endif
+ 		 {'P'(Dwell*1000):'5.0(p)', ' 'feed}
+	  endif
+   endif
+
+   if drill_type eq G84
+      iDrillmode = 84
+	  flag1 = true
+	  {nb'G95'}
+          {nb'M29'}
+	  if Q_param eq 0
+	     {nb'G'iDrillmode' ',retract_type, xpos, ypos,'Z'nZ1, ' R'nSC}
+		 if Dwell ne 0
+;		    {' P'(Dwell*1000):'5.0(p)'}
+	     endif
+		 {' F'tool_drill_lead}
+      else
+	     {nb'G'iDrillmode' ',retract_type, xpos, ypos,'Z'nZ1, ' R'nSC, ' Q'Q_param}
+		 if Dwell ne 0
+;		    {' P'(Dwell*1000):'5.0(p)'}
+		 endif
+		 {' F'tool_drill_lead}
+      endif
+   endif
+
+   if drill_type eq G842
+      iDrillmode = 84
+	  {nb'M29 S'spin}
+	  {nb'G'iDrillmode' ',retract_type, xpos, ypos,'Z'nZ1, ' R'nSC, ' P'(Dwell*1000):'5.0(p)', ' 'feed}
+   endif
+   
+   if drill_type eq G85
+      iDrillmode = 85
+	  {nb'G'iDrillmode' ',retract_type, xpos, ypos, 'Z'nZ1' ', 'R'nSC' ', feed}
+   endif
+   
+   if drill_type eq G86
+      iDrillmode = 86
+	  {nb'G'iDrillmode' ',retract_type, xpos, ypos, 'Z'nZ1' ', 'R'nSC' ', feed}
+   endif
+   
+   if drill_type eq G76
+      iDrillmode = 76
+	  {nb'G'iDrillmode' ',retract_type, xpos, ypos, 'Z'nZ1' ', 'R'nSC' ', 'Q'Q_shift' ', 'P'(Dwell*1000):'5.0(p)', ' 'feed}
+   endif
+endp
+
+;-------------------
+  
+@drill_point
+   if !first_drill
+      change(xpos) = true
+      change(ypos) = true
+      {nb, [xpos], [ypos], [zpos]}	   
+   endif
+endp
+
+;-------------------
+  
+@end_drill
+   {nb,'G80'}
+   {nb,'G0 Z'Zret}
+endp
+
+;-------------------
+  
+@mirror
+   {nb, 'Error - Function is not supported'}
+endp
+
+;-------------------
+  
+@start_tool
+    if tool_type ne 22               ; Probe
+       if tool_direction eq CW
+          sSpinDirection = '3'
+       else                          ;  CCW
+          sSpinDirection = '4'
+       endif
+       if nSpinSave ne spin
+          {nb,'S'spin:integer_def_f, ' M'sSpinDirection}
+          nSpinSave = spin
+       endif
+    endif
+endp
+  
+;-------------------
+
+@feed_spin
+endp
+
+;-------------------
+
+@m_feed_spin
+   call @start_tool
+endp
+
+;-------------------
+
+@tool_path_info
+endp
+
+;-------------------
+
+@home_data
+endp
+
+;-------------------
+
+@fixture_change
+   {nb,'('upper(fixture_name)')'}
+   if fixture_message ne ''
+      {nb,'('upper(fixture_message)')'}
+   endif
+endp
+
+;-------------------
+
+@usr_head
+   {nb,'(PART NAME  : 'upper(part_name)')'}
+   {nb,'(DATE - TIME: 'date' - 'time')'}
+   {nb,'(STOCK      : X='stock_x, ' Y='stock_y, ' Z='stock_z')'}
+endp
+
+;-------------------
+
+@usr_cooling_off
+   if coolant_status
+      {nb, 'M9'}
+	  coolant_status = false
+   endif
+endp
+
+;-------------------
+
+@usr_cooling
+
+   ; 0 - no action
+   ; 1 - on
+   ; 2 - off
+
+   if air_blast_coolant eq 1
+      {nb,'M47'}
+      coolant_status = true
+   endif
+
+   if flood_coolant eq 1
+      {nb,'M8'}
+      coolant_status = true	  
+   endif
+   
+   if mist_coolant eq 1
+      {nb,'M7'}
+      coolant_status = true	  
+   endif   
+endp
+
+;-------------------
+
+@usr_tool_text
+   if tool_message eq ''
+      {upper(tool_user_type), ' D'(tool_offset*2)}
+      if corner_radius ne 0
+         {' R'corner_radius}
+      endif 
+   else
+      {upper(tool_message)}
+   endif
+endp
+
+;-------------------
+
+@start_mach_ctrl
+   {nb,'('upper(machine_control_name)')'}
+endp
+
+;-------------------
+
+@start_obj_act
+endp
+
+;-------------------
+
+@misc_act  
+   if message ne ''
+      {nb,'('upper(message)')'}
+   endif  
+endp     
+
+;-------------------
+
+@mco_message    
+   if MCO_New_Line eq 1
+      {nb}
+   else
+      {' '}
+   endif
+   {'('upper(message)')'}
+endp
+
+;-------------------
+
+@dwell     
+   {nb'G04 F'dwell_time}
+endp
+
+;-------------------
+
+@machine_opt_stop
+   if optional_stop eq 1
+      if MCO_New_Line eq 1
+         {nb}
+      else
+         {' '}
+      endif
+      {'M1'}
+   endif
+endp
+
+;-------------------
+
+@machine_stop
+   if machine_stop eq 1
+      if MCO_New_Line eq 1
+         {nb}
+      else
+         {' '}
+      endif
+      {'M0'}
+   endif
+endp
+
+;-------------------
+
+@spin   
+   if MCO_New_Line eq 1
+      {nb}
+   else
+      {' '}
+   endif
+   if spin_direction ne 3    ; off
+      {'S'spin_rate}
+      if spin_direction eq 1 ; CW  
+         {' M3'}
+      else                   ; CCW
+         {' M4'}
+      endif
+      nSpinSave = spin_rate 
+   else
+      {' M5'}
+      nSpinSave = 0 
+   endif
+endp
+
+;-------------------                   
+ 
+@cool_flood    
+   if MCO_New_Line eq 1 
+      {nb}
+   else
+      {' '}
+   endif                 
+   if flood_coolant eq 1
+      {'M8'} 
+   else
+      {'M9'}   
+   endif
+endp
+
+;-------------------   
+
+@act_air  
+   if MCO_New_Line eq 1 
+      {nb}
+   else
+      {' '}
+   endif
+   if air_blast_coolant eq 1
+      {'M47'}
+   else
+      {'M9'}   
+   endif
+endp
+
+;-------------------   
+
+@cool_through_tool 
+   if MCO_New_Line eq 1 
+      {nb}
+   else
+      {' '}
+   endif 
+   if through_coolant eq 1  
+      {'M7'}    
+   else
+      {'M9'}       
+   endif
+endp
+
+;------------------- 
+
+@mist_coolant
+   if MCO_New_Line eq 1 
+      {nb}
+   else
+      {' '}
+   endif    
+   if air_blast_coolant eq 1   
+      {'M7'}
+   else
+      {'M9'}    
+   endif 
+endp
+
+;-------------------
+
+@offset_change
+   if Comp_numbers_output
+      iDiameteroffset = d_offset
+   else
+      iDiameteroffset = tool_number
+   endif
+endp
+
+
+
+
+

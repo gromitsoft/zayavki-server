@@ -1,0 +1,8 @@
+Date: 05-05-2026 10:48:10 	 Version: 49 	 Update reason: 20/12/2021 - Added Multi-Cutter Tool Item (SC2021 SP4) - No needed convert.
+Date: 05-05-2026 10:48:10 	 Version: 49 	 Update reason: 13/03/2022 - Added Convert H & D Offsets As Single Cutting Point (SC2021 SP4HF2) - No needed convert.
+Date: 05-05-2026 10:48:10 	 Version: 49 	 Update reason: 04/07/2021 - Add Fixtures Magazines (SC2022 SP0) - No needed convert.
+Date: 05-05-2026 10:48:10 	 Version: 49 	 Update reason: 21/11/2021 - Add Gpp name to Submachine (SC2022 SP0) - No needed convert.
+Date: 05-05-2026 10:48:10 	 Version: 49 	 Update reason: 01/04/2022 - Support U-Axis & added 'Face With Deviation Angle' & 'Turning Tool Orientation View' (SC2022 SP0) - No needed convert.
+Date: 05-05-2026 10:48:10 	 Version: 49 	 Update reason: 04/07/2022 - For each parameter in Machine Options added a new field 'Description' (SC2022 SP0) - No needed convert.
+Date: 05-05-2026 10:48:10 	 Version: 49 	 Update reason: 08/12/2022 - Added TCP Type (SC2023 SP0) - No needed convert.
+Date: 05-05-2026 10:48:10 	 Version: 49 	 Update reason: 10/04/2023 - Added Shower option and new parameter 'Software 4x transformation for Wrap' (SC2023 SP0) - No needed convert.

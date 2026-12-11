@@ -1,0 +1,42 @@
+# Сервер «Заявки». Запуск: docker compose up -d --build
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: zayavki
+      POSTGRES_USER: zayavki
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zayavki"]
+      interval: 10s
+      retries: 10
+
+  app:
+    build: ./app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PUBLIC_URL: https://${HOST}
+      DATABASE_URL: postgresql://zayavki:${DB_PASSWORD}@db:5432/zayavki
+      FILES_DIR: /data/files
+    volumes:
+      - ./data/files:/data/files
+      - ./import:/import:ro
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      HOST: ${HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy:/data

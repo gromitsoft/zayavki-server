@@ -1,0 +1,21 @@
+# HOST — IP-адрес сервера (или домен, если появится). Задаётся в .env.
+{
+	# Для адреса-IP браузер и Claude не передают имя сервера (SNI), поэтому сертификат по умолчанию — этот
+	default_sni {$HOST}
+}
+
+{$HOST} {
+	tls {
+		# Let's Encrypt выдаёт сертификаты на IP только в профиле shortlived (6 дней); Caddy продлевает их сам
+		issuer acme {
+			profile shortlived
+		}
+	}
+	encode gzip
+	request_body {
+		max_size 250MB
+	}
+	reverse_proxy app:8000 {
+		flush_interval -1
+	}
+}
