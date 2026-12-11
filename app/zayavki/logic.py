@@ -216,13 +216,15 @@ def _role_of(user: dict) -> str:
     return user["role"]
 
 
-async def my_tasks(user: dict, role: str | None = None) -> str:
-    """Утренняя сводка по правилу 13. Только чтение."""
+async def my_tasks(user: dict, role: str | None = None, training: bool = False) -> str:
+    """Утренняя сводка по правилу 13. Только чтение. training=True — только учебные заявки (У-NNN)."""
     role = role or _role_of(user)
-    rows = await db.fetch("SELECT * FROM v_request_status WHERE NOT \"Учебная\" OR %s ORDER BY \"Срок клиента\" NULLS LAST, \"На этапе с\"",
-                          role == "куратор")
+    if training:
+        rows = await db.fetch("SELECT * FROM v_request_status WHERE \"Учебная\" ORDER BY \"Срок клиента\" NULLS LAST, \"На этапе с\"")
+    else:
+        rows = await db.fetch("SELECT * FROM v_request_status WHERE NOT \"Учебная\" ORDER BY \"Срок клиента\" NULLS LAST, \"На этапе с\"")
     reminders = await db.fetch("SELECT * FROM v_reminders_due WHERE \"Кому\" = %s OR %s", role if role != "куратор" else "менеджер", role == "куратор")
-    out = [f"# Сводка на {date.today():%d.%m.%Y} — {role}"]
+    out = [f"# {'Учебная сводка' if training else 'Сводка'} на {date.today():%d.%m.%Y} — {role}"]
 
     mine = rows if role == "куратор" else [r for r in rows if r["Чей ход"] == role]
     if mine:

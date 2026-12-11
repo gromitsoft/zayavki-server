@@ -94,11 +94,11 @@ def _status(r: dict) -> str:
 
 # ------------------------------------------------------------------ чтение
 @mcp.tool(structured_output=False)
-async def moi_zadachi() -> str:
+async def moi_zadachi(uchebnye: bool = False) -> str:
     """Утренняя сводка «Что у меня сегодня?» для вошедшего сотрудника: мои задачи, застрявшие заявки, горящие сроки,
-    напоминания на сегодня, чего ждём от других. Только чтение."""
+    напоминания на сегодня, чего ждём от других. Только чтение. uchebnye=True — только учебные заявки У-NNN (учебный проект)."""
     u = await _user()
-    return f"Вы: {u['full_name']}, роль: {u['role']}.\n\n" + await logic.my_tasks(u)
+    return f"Вы: {u['full_name']}, роль: {u['role']}.\n\n" + await logic.my_tasks(u, training=uchebnye)
 
 
 @mcp.tool(structured_output=False)
