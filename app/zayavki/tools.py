@@ -2,6 +2,8 @@
 from datetime import date, datetime
 from typing import Literal
 
+import psycopg
+
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -81,6 +83,11 @@ def _rule(fn):
             return await fn(*a, **kw)
         except logic.RuleError as e:
             raise ToolError(str(e))
+        except psycopg.Error as e:  # ошибка базы — отдаём Claude понятный текст, а не пустую ошибку
+            diag = getattr(e, "diag", None)
+            detail = getattr(diag, "message_detail", None) if diag else None
+            raise ToolError(f"Сервер не смог записать данные: {str(e).splitlines()[0]}" + (f" ({detail})" if detail else "")
+                            + ". Ничего не записано, можно исправить и повторить.")
     return wrapper
 
 
@@ -109,7 +116,7 @@ async def zayavka(nomer: str) -> str:
     r = await logic.get_request(nomer)
     hist = await db.fetch("SELECT h.at, h.stage_code, h.role, h.what FROM request_history h WHERE request_id = %s ORDER BY h.id", r["id"])
     docs = await logic.list_documents(nomer)
-    ops = await db.fetch("SELECT * FROM estimate_op WHERE request_id = %s ORDER BY estimate_ver, op_no", r["id"])
+    ops = await db.fetch("SELECT * FROM estimate_op WHERE request_id = %s ORDER BY estimate_ver, part NULLS FIRST, op_no", r["id"])
     mats = await db.fetch("SELECT * FROM estimate_material WHERE request_id = %s ORDER BY estimate_ver", r["id"])
     tools = await db.fetch("SELECT * FROM request_tool WHERE request_id = %s ORDER BY phase, id", r["id"])
     appr = await db.fetch("SELECT a.*, u.full_name FROM approval a LEFT JOIN app_user u ON u.id = a.by_user WHERE request_id = %s", r["id"])
@@ -119,7 +126,7 @@ async def zayavka(nomer: str) -> str:
     out += [f"- {d['id']} · {d['section']}/{d['file_name']} · v{d['version']} · {d['size_bytes'] or 0} байт" for d in docs] or ["- нет"]
     if ops:
         out.append("\n## Оценка технолога\n| v | Оп. | Операция | Станок | Тпз, мин | Тшт, мин | Источник |\n|---|---|---|---|---|---|---|")
-        out += [f"| {o['estimate_ver']} | {o['op_no']} | {o['operation']} | {o['machine_code'] or ''} | {o['setup_min'] or ''} | "
+        out += [f"| {o['estimate_ver']} | {o['op_no']} | {(o['part'] + ': ') if o['part'] else ''}{o['operation']} | {o['machine_code'] or ''} | {o['setup_min'] or ''} | "
                 f"{o['piece_min'] or ''} | {o['source']} |" for o in ops]
     if mats:
         out.append("\n## Материал")
@@ -235,7 +242,8 @@ async def zapisat_dokument(nomer: str, razdel: Literal["01_сводка", "02_о
 
 
 class Operaciya(BaseModel):
-    nomer_operacii: str = Field(description="005, 010, …")
+    detal: str | None = Field(None, description="какая деталь, если в заявке несколько позиций (Муфта DN20, Сгон DN20…)")
+    nomer_operacii: str = Field(description="005, 010, … — в пределах детали")
     operaciya: str
     stanok: str | None = Field(None, description="код станка из справочника: Т-1, Ф-1, П-1…")
     tpz_min: float | None = Field(None, description="подготовительно-заключительное время на партию, мин")
@@ -269,6 +277,18 @@ async def zapisat_otsenku(nomer: str, operacii: list[Operaciya], material: list[
     if u["role"] not in ("технолог", "куратор"):
         raise ToolError("Оценку записывает технолог.")
     r = await logic.get_request(nomer)
+    codes = {m["code"] for m in await db.fetch("SELECT code FROM machine")}
+    bad = sorted({o.stanok for o in operacii if o.stanok and o.stanok.strip() not in codes})
+    if bad:
+        raise ToolError(f"Нет таких станков в справочнике: {', '.join(bad)}. Указывай код станка: {', '.join(sorted(codes))}.")
+    seen = set()
+    for o in operacii:
+        key = ((o.detal or "").strip().lower(), o.nomer_operacii.strip())
+        if key in seen:
+            raise ToolError(f"Операция {o.nomer_operacii} повторяется{' у детали ' + o.detal if o.detal else ''}. "
+                            "Если в заявке несколько деталей — заполни поле detal у каждой операции.")
+        seen.add(key)
+    tool_codes = {t["code"] for t in await db.fetch("SELECT code FROM tool")}
     async with db.conn(u["login"]) as c:
         ver = 1
         if operacii:
@@ -276,15 +296,18 @@ async def zapisat_otsenku(nomer: str, operacii: list[Operaciya], material: list[
             ver = (await cur.fetchone())["v"]
             for o in operacii:
                 await c.execute(
-                    "INSERT INTO estimate_op(request_id, estimate_ver, op_no, operation, machine_code, setup_min, piece_min, source, note) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                    (r["id"], ver, o.nomer_operacii, o.operaciya, o.stanok, o.tpz_min, o.tsht_min, o.istochnik, o.primechanie))
+                    "INSERT INTO estimate_op(request_id, estimate_ver, part, op_no, operation, machine_code, setup_min, piece_min, source, note) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                    (r["id"], ver, (o.detal or "").strip() or None, o.nomer_operacii.strip(), o.operaciya,
+                     o.stanok.strip() if o.stanok else None, o.tpz_min, o.tsht_min, o.istochnik, o.primechanie))
         for m in material or []:
             cur = await c.execute("SELECT id FROM material WHERE lower(grade) = lower(%s) ORDER BY price_date DESC NULLS LAST LIMIT 1", (m.marka or "",))
             mid = await cur.fetchone()
             await c.execute("INSERT INTO estimate_material(request_id, estimate_ver, material_id, description, kg_per_piece, source) "
                             "VALUES (%s,%s,%s,%s,%s,%s)", (r["id"], ver, mid["id"] if mid else None, m.opisanie, m.kg_na_detal, m.istochnik))
         for t in instrument or []:
+            if t.kod and t.kod not in tool_codes:  # позиции нет в справочнике — сохраняем как описание
+                t = t.model_copy(update={"opisanie": f"{t.kod} {t.opisanie or ''}".strip(), "kod": None})
             await c.execute("INSERT INTO request_tool(request_id, phase, tool_code, description, action, cost, source) VALUES (%s,%s,%s,%s,%s,%s,%s)",
                             (r["id"], etap, t.kod, t.opisanie, t.deystvie, t.stoimost, t.istochnik))
         await logic.history(r["id"], u, f"оценка v{ver}: операций {len(operacii)}, материал {len(material or [])}, инструмент {len(instrument or [])}", None, "claude", c)

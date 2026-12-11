@@ -272,15 +272,16 @@ CREATE TABLE estimate_op (                   -- этап 2: операции т�
     id           serial PRIMARY KEY,
     request_id   int NOT NULL REFERENCES request,
     estimate_ver int NOT NULL DEFAULT 1,
-    op_no        text NOT NULL,              -- 005, 010…
+    part         text,                       -- деталь, если в заявке несколько позиций
+    op_no        text NOT NULL,              -- 005, 010… (в пределах детали)
     operation    text NOT NULL,
     machine_code text REFERENCES machine,
     setup_min    numeric(8,1),               -- Тпз
     piece_min    numeric(8,2),               -- Тшт
     source       text NOT NULL,              -- правило 2: у каждой цифры источник
-    note         text,
-    UNIQUE (request_id, estimate_ver, op_no)
+    note         text
 );
+CREATE UNIQUE INDEX estimate_op_part_op ON estimate_op (request_id, estimate_ver, coalesce(part, ''), op_no);
 
 CREATE TABLE estimate_material (             -- этап 2: материал на деталь
     id           serial PRIMARY KEY,
@@ -441,5 +442,6 @@ CREATE TABLE IF NOT EXISTS machine_doc (
 CREATE INDEX IF NOT EXISTS machine_doc_codes ON machine_doc USING gin (machine_codes);
 INSERT INTO schema_version VALUES ('0.2') ON CONFLICT DO NOTHING;
 INSERT INTO schema_version VALUES ('0.3') ON CONFLICT DO NOTHING;
+INSERT INTO schema_version VALUES ('0.4') ON CONFLICT DO NOTHING;
 
 COMMIT;

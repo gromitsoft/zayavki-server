@@ -18,7 +18,7 @@ async def collect(number: str) -> dict:
     ver = (await db.fetch_one("SELECT coalesce(max(estimate_ver), 0) AS v FROM estimate_op WHERE request_id = %s", req["id"]))["v"]
     ops = await db.fetch(
         "SELECT e.*, m.name AS machine_name, m.model, m.rate_per_hour, m.rate_unit FROM estimate_op e "
-        "LEFT JOIN machine m ON m.code = e.machine_code WHERE e.request_id = %s AND e.estimate_ver = %s ORDER BY e.op_no",
+        "LEFT JOIN machine m ON m.code = e.machine_code WHERE e.request_id = %s AND e.estimate_ver = %s ORDER BY e.part NULLS FIRST, e.op_no",
         req["id"], ver)
     mats = await db.fetch(
         "SELECT em.*, m.grade, m.price, m.currency, m.price_date FROM estimate_material em "
@@ -42,7 +42,7 @@ def compute(d: dict, qty: int) -> dict:
             warn.append(f"оп. {o['op_no']}: у станка {o['machine_code']} нет нормы-часа в справочнике")
         cost = hours * _n(rate)
         labour += cost
-        lines.append((o["op_no"], o["operation"], o["machine_code"] or "", _n(o["setup_min"]), _n(o["piece_min"]),
+        lines.append((o["op_no"], (o["part"] + ": " if o["part"] else "") + o["operation"], o["machine_code"] or "", _n(o["setup_min"]), _n(o["piece_min"]),
                       round(hours, 2), rate, round(cost, 2), o["source"]))
     mat_lines, mat_total = [], 0.0
     for m in d["mats"]:
