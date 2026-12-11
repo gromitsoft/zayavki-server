@@ -56,7 +56,8 @@ def compute(d: dict, qty: int) -> dict:
         mat_lines.append((m["description"], round(kg, 2), m["price"], round(cost, 2), m["source"]))
     tool_total = sum(_n(t["cost"]) for t in d["tools"])
     return {"qty": qty, "lines": lines, "labour": round(labour, 2), "mat_lines": mat_lines, "mat_total": round(mat_total, 2),
-            "tool_total": round(tool_total, 2), "money": round(mat_total + tool_total, 2), "warn": warn}
+            "tool_total": round(tool_total, 2), "money": round(mat_total + tool_total, 2),
+            "direct": round(labour + mat_total + tool_total, 2), "warn": warn}
 
 
 def build_xlsx(d: dict, calcs: list[dict]) -> bytes:
@@ -74,30 +75,27 @@ def build_xlsx(d: dict, calcs: list[dict]) -> bytes:
         ws.append([f"Заказчик: {req['customer']}"])
         ws.append([f"Деталь: {req['part_name']}, партия {c['qty']} шт. Оценка технолога v{d['ver']}. Сформировано {date.today():%d.%m.%Y}"])
         ws.append([])
-        ws.append(["Оп.", "Операция", "Станок", "Тпз, мин", "Тшт, мин", "Нормо-часы", "Норма-час, усл. ед./ч", "Сумма, усл. ед.", "Источник"])
+        ws.append(["Оп.", "Операция", "Станок", "Тпз, мин", "Тшт, мин", "Нормо-часы", "Норма-час, у.е./ч", "Сумма, у.е.", "Источник"])
         for cell in ws[ws.max_row]:
             cell.font = head
         for ln in c["lines"]:
             ws.append(list(ln))
-        ws.append(["", "Итого работы, усл. ед.", "", "", "", "", "", c["labour"], ""])
+        ws.append(["", "Итого работы, у.е.", "", "", "", "", "", c["labour"], ""])
         ws.append([])
-        ws.append(["", "Материал", "", "кг на партию", "", "цена за кг, тенге", "", "Сумма, тенге", "Источник"])
+        ws.append(["", "Материал", "", "кг на партию", "", "цена за кг, у.е.", "", "Сумма, у.е.", "Источник"])
         for cell in ws[ws.max_row]:
             cell.font = head
         for m in c["mat_lines"]:
             ws.append(["", m[0], "", m[1], "", m[2], "", m[3], m[4]])
         ws.append(["", "Итого материал", "", "", "", "", "", c["mat_total"], ""])
-        ws.append(["", "Инструмент и оснастка (предварительно), тенге", "", "", "", "", "", c["tool_total"], "оценка технолога"])
-        ws.append(["", "ИТОГО работа, усл. ед. нормо-часа", "", "", "", "", "", c["labour"], "перевод в тенге — экономист"])
-        ws.cell(ws.max_row, 2).font = head
-        ws.cell(ws.max_row, 8).font = head
-        ws.append(["", "ИТОГО материал и инструмент, тенге", "", "", "", "", "", c["money"], ""])
+        ws.append(["", "Инструмент и оснастка (предварительно), у.е.", "", "", "", "", "", c["tool_total"], "оценка технолога"])
+        ws.append(["", "ИТОГО прямые затраты (работа + материал + инструмент), у.е.", "", "", "", "", "", c["direct"], "без накладных и прибыли"])
         ws.cell(ws.max_row, 2).font = head
         ws.cell(ws.max_row, 8).font = head
         ws.append([])
         ws.append(["", "ЗАПОЛНЯЕТ ЭКОНОМИСТ"])
         ws.cell(ws.max_row, 2).font = head
-        for label in ("Накладные, %", "Прибыль, %", "Цена за партию", "Цена за 1 шт", "Срок изготовления", "Решение / примечание",
+        for label in ("Накладные, %", "Прибыль, %", "Цена за партию, у.е.", "Цена за 1 шт, у.е.", "Срок изготовления", "Решение / примечание",
                       "ФИО, подпись, дата"):
             ws.append(["", label, "", "", "", "", "", "", ""])
             for col in range(3, 9):
@@ -148,18 +146,18 @@ def build_pdf(d: dict, calcs: list[dict]) -> bytes:
         rows = [["Оп.", "Операция", "Станок", "Тпз", "Тшт", "Н-ч", "Норма-час", "Сумма", "Источник"]]
         rows += [[a, Paragraph(b, small), m, f"{tz:g}", f"{ts:g}", f"{h:g}", "" if r is None else f"{float(r):g}", f"{s:,.2f}",
                   Paragraph(src, small)] for a, b, m, tz, ts, h, r, s, src in c["lines"]]
-        rows.append(["", "Итого работы, усл. ед.", "", "", "", "", "", f"{c['labour']:,.2f}", "перевод в тенге — экономист"])
+        rows.append(["", "Итого работы, у.е.", "", "", "", "", "", f"{c['labour']:,.2f}", ""])
         for m in c["mat_lines"]:
-            rows.append(["", Paragraph(f"Материал: {m[0]} (тенге)", small), "", "", "", f"{m[1]:g} кг", "" if m[2] is None else f"{float(m[2]):g}",
+            rows.append(["", Paragraph(f"Материал: {m[0]}", small), "", "", "", f"{m[1]:g} кг", "" if m[2] is None else f"{float(m[2]):g}",
                          f"{m[3]:,.2f}", Paragraph(m[4], small)])
-        rows.append(["", "Инструмент, оснастка (тенге)", "", "", "", "", "", f"{c['tool_total']:,.2f}", "оценка технолога"])
-        rows.append(["", "Материал и инструмент, тенге", "", "", "", "", "", f"{c['money']:,.2f}", ""])
+        rows.append(["", "Инструмент, оснастка", "", "", "", "", "", f"{c['tool_total']:,.2f}", "оценка технолога"])
+        rows.append(["", "ИТОГО прямые затраты, у.е.", "", "", "", "", "", f"{c['direct']:,.2f}", "без накладных и прибыли"])
         t = Table(rows, colWidths=[30, 190, 45, 35, 35, 40, 55, 70, 260], repeatRows=1)
         t.setStyle(TableStyle([("FONT", (0, 0), (-1, -1), "DejaVu", 8), ("FONT", (0, 0), (-1, 0), "DejaVu-Bold", 8),
                                ("GRID", (0, 0), (-1, -1), 0.3, colors.grey), ("VALIGN", (0, 0), (-1, -1), "TOP"),
                                ("FONT", (0, -1), (-1, -1), "DejaVu-Bold", 8)]))
         story += [t, Spacer(1, 10), Paragraph("<font name='DejaVu-Bold'>Заполняет экономист</font>", st["BodyText"])]
-        e = Table([[x, ""] for x in ("Накладные, %", "Прибыль, %", "Цена за партию", "Цена за 1 шт", "Срок изготовления",
+        e = Table([[x, ""] for x in ("Накладные, %", "Прибыль, %", "Цена за партию, у.е.", "Цена за 1 шт, у.е.", "Срок изготовления",
                                        "Решение / примечание", "ФИО, подпись, дата")], colWidths=[150, 450], rowHeights=20)
         e.setStyle(TableStyle([("FONT", (0, 0), (-1, -1), "DejaVu", 9), ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
                                ("BACKGROUND", (1, 0), (1, -1), colors.HexColor("#FFF2CC"))]))

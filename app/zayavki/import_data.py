@@ -79,7 +79,7 @@ async def import_machines_xlsx(c, path: Path):
     n = 0
     for r in _sheet_rows(wb["оборудование"]):
         code = str(r["код"]).strip()
-        rate_raw = r.get("норма_час, усл. ед./ч")
+        rate_raw = r.get("норма_час, у.е./ч", r.get("норма_час, усл. ед./ч"))
         sp = specs.get(code, {})
         if isinstance(rate_raw, str):
             sp["норма_час_примечание"] = rate_raw
@@ -126,7 +126,7 @@ async def import_materials(c, path: Path):
     for r in _csv(path):
         cur = await c.execute("SELECT id FROM material WHERE grade = %s AND coalesce(assortment,'') = coalesce(%s,'')", (r["марка"], r["сортамент"]))
         ex = await cur.fetchone()
-        vals = (r["марка"], r["гост"], _num(r["плотность_кг_м3"]), r["сортамент"], _num(r["цена_тг_кг"]), "тенге", r["поставщик"],
+        vals = (r["марка"], r["гост"], _num(r["плотность_кг_м3"]), r["сортамент"], _num(r["цена_тг_кг"]), "у.е.", r["поставщик"],
                 _date(r["дата_цены"]), _date(r["обновлено"]), r["кто"], r["источник"])
         if ex:
             await c.execute("UPDATE material SET grade=%s, standard=%s, density=%s, assortment=%s, price=%s, currency=%s, supplier=%s, price_date=%s, "
@@ -176,7 +176,7 @@ async def import_tools_xlsx(c, path: Path):
              r.get("операция"), str(r.get("Ø или размер, мм") or ""), r.get("хвостовик / державка"), r.get("материалы ISO (P,M,K,N,S,H)"),
              _num(r.get("Vc, м/мин")), str(r.get("подача (fz мм/зуб или f мм/об)") or ""), _num(r.get("стойкость, мин")),
              _num(r.get("кол-во режущих кромок")), _num(r.get("в_наличии, шт")), _num(r.get("мин_остаток, шт")), _num(r.get("цена за шт")),
-             r.get("валюта") or "тенге", r.get("поставщик"), _num(r.get("срок_поставки, дн")), r.get("где хранится"), r.get("примечание"),
+             r.get("валюта") or "у.е.", r.get("поставщик"), _num(r.get("срок_поставки, дн")), r.get("где хранится"), r.get("примечание"),
              json.dumps(extra, ensure_ascii=False), _date(r.get("обновлено")), r.get("кто")))
         n += 1
     print(f"инструмент: {n}")
@@ -207,7 +207,7 @@ async def import_reference_xlsx(c, path: Path):
             grade, assort = str(r["марка"]).strip(), r.get("сортамент")
             cur = await c.execute("SELECT id FROM material WHERE grade = %s AND coalesce(assortment,'') = coalesce(%s,'')", (grade, assort))
             ex = await cur.fetchone()
-            vals = (grade, r.get("ГОСТ"), _num(r.get("плотность, кг/м3")), assort, _num(r.get("цена за кг, тенге")), "тенге",
+            vals = (grade, r.get("ГОСТ"), _num(r.get("плотность, кг/м3")), assort, _num(r.get("цена за кг, у.е.", r.get("цена за кг, тенге"))), "у.е.",
                     r.get("поставщик"), _date(r.get("дата цены")), date.today(), r.get("кто заполнил"), r.get("источник"))
             if ex:
                 await c.execute("UPDATE material SET grade=%s, standard=%s, density=%s, assortment=%s, price=%s, currency=%s, supplier=%s, "

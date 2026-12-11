@@ -161,7 +161,7 @@ async def request_page(request: Request) -> Response:
     if r["stage_code"] == 3 and u["role"] in ("менеджер", "куратор"):
         b.append(f"<form class='box' method='post' action='/z/{quote(r['number'])}/ekonomist' enctype='multipart/form-data'>"
                  f"<b>Лист подписан экономистом</b><input type='file' name='scan' accept='.pdf,.jpg,.jpeg,.png' required>"
-                 f"<input name='signed_by' placeholder='ФИО экономиста' required><input name='price' placeholder='Цена, как вписал экономист' required>"
+                 f"<input name='signed_by' placeholder='ФИО экономиста' required><input name='price' placeholder='Цена в у.е., как вписал экономист' required>"
                  f"<input name='due' placeholder='Срок, как вписал экономист' required><button>Сохранить утверждение</button></form>")
     if appr:
         b.append("<h3>Утверждения</h3><table>" + "".join(

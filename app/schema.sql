@@ -163,8 +163,8 @@ CREATE TABLE machine (
     cnc           boolean,
     qty           int DEFAULT 1,
     status        text DEFAULT 'работает',
-    rate_per_hour numeric(12,2),             -- норма-час, усл. ед./ч. Меняет только экономист (через куратора)
-    rate_unit     text NOT NULL DEFAULT 'усл. ед./ч',
+    rate_per_hour numeric(12,2),             -- норма-час, у.е./ч. Меняет только экономист (через куратора)
+    rate_unit     text NOT NULL DEFAULT 'у.е./ч',
     capabilities  text,                      -- кратко: габариты, ходы
     specs         jsonb NOT NULL DEFAULT '{}',  -- подробные ТТХ с листов станки_мехобработка, пилы, …
     docs_path     text,
@@ -187,7 +187,7 @@ CREATE TABLE material (
     density     numeric(8,1),                -- кг/м3
     assortment  text,                        -- круг Ø20–Ø120
     price       numeric(12,2),               -- за кг
-    currency    text NOT NULL DEFAULT 'тенге',
+    currency    text NOT NULL DEFAULT 'у.е.',
     supplier    text,
     price_date  date,                        -- правило: старше 30 дней — предупреждать
     updated_at date, updated_by text, source text
@@ -221,7 +221,7 @@ CREATE TABLE tool (
     holder text, iso_materials text,
     vc numeric, feed text, life_min numeric, edges int,
     in_stock    numeric, min_stock numeric,
-    price       numeric(12,2), currency text DEFAULT 'тенге',
+    price       numeric(12,2), currency text DEFAULT 'у.е.',
     supplier text, lead_days int, location text, note text,
     extra       jsonb NOT NULL DEFAULT '{}',
     updated_at date, updated_by text
@@ -440,5 +440,6 @@ CREATE TABLE IF NOT EXISTS machine_doc (
 );
 CREATE INDEX IF NOT EXISTS machine_doc_codes ON machine_doc USING gin (machine_codes);
 INSERT INTO schema_version VALUES ('0.2') ON CONFLICT DO NOTHING;
+INSERT INTO schema_version VALUES ('0.3') ON CONFLICT DO NOTHING;
 
 COMMIT;
