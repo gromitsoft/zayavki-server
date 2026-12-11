@@ -3,7 +3,7 @@
 #                      ./update.sh --import   — плюс справочники, норма-час и документы из папки import/
 set -euo pipefail
 cd "$(dirname "$0")"
-git pull --ff-only
+git pull --ff-only origin main
 docker compose up -d --build
 docker compose exec -T app python -m zayavki.manage migrate
 if [[ "${1:-}" == "--import" ]]; then
